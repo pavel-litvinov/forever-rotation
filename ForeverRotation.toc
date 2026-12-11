@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Forever Rotation
+## Notes: Read-only priority advisor for WoW Forever
+## Version: 0.1.1
+## SavedVariablesPerCharacter: ForeverRotationDB
+Engine.lua
+Profiles/Shaman.lua
+Profiles/Rogue.lua
+Core.lua

@@ -1,4 +1,4 @@
-# Forever Rotation v0.2.0 (experimental)
+# Forever Rotation v0.2.1 (experimental)
 WoW Forever interface 16001; English spell names. Read-only recommendations, no casting, key simulation or targeting.
 Supports Enhancement Shaman and Subtlety Rogue only; defaults to the only implemented spec for each class when the API cannot identify it. Other classes hidden.
 Auto uses leveling below 60 and endgame at 60; /fr leveling, /fr endgame, /fr auto override per character.
@@ -26,3 +26,5 @@ The core selects the first eligible and usable learned spell. Use /fr profiles t
 - https://www.icy-veins.com/wow-forever/subtlety-rogue-leveling
 - https://www.icy-veins.com/wow-forever/subtlety-rogue-melee-dps-pve-rotation-cooldowns-abilities
 Rules are original implementations inspired by priorities, not a reproduction of guide text. Simplifications: manual AoE, no opener sequence prediction, no poison reminders, no automatic target switching, no all-totem management, no energy pooling prediction.
+
+Early-level Rogue: at least 2 CP for Slice and Dice on healthy targets, only when its aura is confirmed absent. Eviscerate at 5 CP or earlier on weakened targets. Unknown aura data does not count as absent.

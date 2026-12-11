@@ -12,13 +12,24 @@ local function field(t,k)
 end
 local function number(v) if type(v)=="number" and not (issecretvalue and issecretvalue(v)) then return v end end
 local function aura(unit,name,filter,stacks)
-    if not C_UnitAuras or not C_UnitAuras.GetAuraDataByIndex then return false end
+    if not C_UnitAuras or not C_UnitAuras.GetAuraDataByIndex then return nil end
+    local uncertain=false
     for i=1,40 do
-        local a=safe(C_UnitAuras.GetAuraDataByIndex,unit,i,filter)
-        if not a then break end
-        if field(a,"name")==name and (not stacks or (number(field(a,"applications")) or 0)>=stacks) then return true end
+        local ok,a=pcall(C_UnitAuras.GetAuraDataByIndex,unit,i,filter)
+        if not ok or (issecretvalue and issecretvalue(a)) then return nil end
+        if not a then if uncertain then return nil end; return false end
+        local auraName=field(a,"name")
+        local id=field(a,"spellId")
+        if not auraName and id then auraName=safe(C_Spell.GetSpellName,id) end
+        if not auraName then uncertain=true
+        elseif auraName==name then
+            if not stacks then return true end
+            local count=number(field(a,"applications"))
+            if not count then return nil end
+            return count>=stacks
+        end
     end
-    return false
+    return nil
 end
 local book, ranks, diagnostics = {}, {}, {}
 local function note(name,id,rank)
@@ -244,7 +255,10 @@ SlashCmdList.FOREVERROTATION=function(msg)
         scan()
         if not profile then print("Forever Rotation: no profile"); return end
         local mode=R.Mode(UnitLevel("player"),d.mode)
-        print("FR v0.2.0: "..profile.id.." / "..mode.." / "..tostring(profileSource))
+        print("FR v0.2.1: "..profile.id.." / "..mode.." / "..tostring(profileSource))
+        if profile.class=="ROGUE" then
+            print("FR CP="..tostring(number(safe(UnitPower,"player",4)) or number(safe(GetComboPoints,"player","target"))).." SnD="..tostring(aura("player","Slice and Dice","HELPFUL")))
+        end
         local seen={}
         for _,rule in ipairs(R.Rules(profile,mode,d.aoe)) do
             if not seen[rule.spell] then

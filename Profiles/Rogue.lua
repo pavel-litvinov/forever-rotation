@@ -1,10 +1,10 @@
 local _, R = ...
 local function rule(spell,reason,when) return {spell=spell,reason=reason,when=when} end
-local garrote=rule("Garrote","Stealth opener / bleed",function(s) return s.cp <= 3 and not s.debuff("Garrote") end)
-local mark=rule("Death Mark","Burst finisher",function(s) return s.cp >= 4 and s.hp > 25 and not s.debuff("Death Mark") end)
-local rupture=rule("Rupture","Maintain bleed on durable target",function(s) return s.cp >= 4 and s.hp > 45 and not s.debuff("Rupture") end)
-local evis=rule("Eviscerate","Spend combo points",function(s) return s.cp >= 5 or (s.cp >= 1 and s.hp <= 25) end)
-local slice=rule("Slice and Dice","Maintain attack speed",function(s) return s.cp >= 1 and s.hp > 45 and not s.buff("Slice and Dice") end)
+local garrote=rule("Garrote","Stealth opener / bleed",function(s) return s.cp <= 3 and (s.debuff("Garrote")==false or s.stealth==true) end)
+local mark=rule("Death Mark","Burst finisher",function(s) return s.cp >= 4 and s.hp > 25 and s.debuff("Death Mark")==false end)
+local rupture=rule("Rupture","Maintain bleed on durable target",function(s) return s.cp >= 4 and s.hp > 45 and s.debuff("Rupture")==false end)
+local evis=rule("Eviscerate","Spend combo points",function(s) return s.cp >= 5 or (s.cp >= 3 and s.hp <= 50) or (s.cp >= 1 and s.hp <= 25) end)
+local slice=rule("Slice and Dice","Maintain attack speed",function(s) return s.cp >= 2 and s.hp > 65 and s.buff("Slice and Dice")==false end)
 local shank=rule("Shank","Avoid combo point overcap",function(s) return s.cp <= 3 end)
 local ghost=rule("Ghostly Strike","Enable Garrote",function(s) return s.cp <= 2 end)
 local premed=rule("Premeditation","Generate combo points",function(s) return s.cp <= 3 end)

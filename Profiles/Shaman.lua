@@ -15,7 +15,11 @@ local searing = rule("Searing Totem","Economical fire totem",function(s) return 
 local nova = rule("Fire Nova","Active fire totem",function(s) return s.fire == true and s.power >= 35 end)
 local rage = rule("Rage of the Farseer","Burst cooldown",function(s) return s.burst and s.combat end)
 local water = rule("Water Shield","Mana sustain",function(s) return not s.buff("Water Shield") and not s.buff("Lightning Shield") end)
-local leveling = {wind,rock,flame,water,shield,storm,bolt,dot,earth,frost,rule("Fire Nova","AoE with spare mana",function(s) return s.aoe and s.fire == true and s.power >= 50 end)}
-R.Register({id="enhancement",class="SHAMAN",label="Enhancement",leveling=leveling,
-endgame={wind,rock,flame,shield,magma,searing,dot,rage,storm,bolt,earth,frost,nova},
-aoe={wind,rock,flame,shield,magma,searing,nova,dot,rage,storm,bolt,earth,frost}})
+local leveling = {storm,bolt,dot,earth,frost}
+local levelingAoE = {storm,bolt,rule("Magma Totem","AoE fire totem",function(s) return s.fire==false and s.power>=55 end),searing,rule("Fire Nova","AoE with spare mana",function(s) return s.fire==true and s.power>=50 end),dot,earth,frost}
+local kick=rule("Earth Shock","Interrupt enemy spell",function(s) return s.interruptible==true end)
+local heal=rule("Lesser Healing Wave","Emergency self-heal",function(s) return s.combat and s.selfhp and s.selfhp<30 end)
+local healSlow=rule("Healing Wave","Emergency self-heal",function(s) return s.combat and s.selfhp and s.selfhp<30 end)
+R.Register({id="enhancement",class="SHAMAN",label="Enhancement",leveling=leveling,levelingAoE=levelingAoE,prepare={wind,rock,flame,water,shield},utility={kick,heal,healSlow},
+endgame={magma,searing,dot,rage,storm,bolt,earth,frost,nova},
+aoe={magma,searing,nova,dot,rage,storm,bolt,earth,frost}})

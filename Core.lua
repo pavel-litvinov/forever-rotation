@@ -29,7 +29,7 @@ local function note(name,id,rank)
     end
 end
 local function scan()
-    wipe(book); wipe(ranks)
+    wipe(book); wipe(ranks); wipe(diagnostics)
     if C_SpellBook and Enum and Enum.SpellBookSpellBank then
         local bank=Enum.SpellBookSpellBank.Player
         local count=safe(C_SpellBook.GetNumSpellBookSkillLines) or 0
@@ -85,7 +85,7 @@ local function ready(name)
     if active~=false and gcd~=true and start and duration and duration>1.6 and start+duration>GetTime() then
         diagnostics[name]="cooldown"; return false
     end
-    if safe(C_Spell.IsSpellInRange,name,"target")==false then diagnostics[name]="out of range"; return false end
+    if (name~="Healing Wave" and name~="Lesser Healing Wave") and safe(C_Spell.IsSpellInRange,name,"target")==false then diagnostics[name]="out of range"; return false end
     -- A hidden cooldown or usability is not proof that the spell is unavailable.
     diagnostics[name]=(usable==nil or (active==nil and not start)) and "unverified" or "ready"
     return true
@@ -101,37 +101,87 @@ local icon=f:CreateTexture(nil,"ARTWORK"); icon:SetSize(48,48); icon:SetPoint("L
 local header=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); header:SetPoint("TOPLEFT",10,-6)
 local title=f:CreateFontString(nil,"OVERLAY","GameFontNormalLarge"); title:SetPoint("TOPLEFT",icon,"TOPRIGHT",8,-4); title:SetWidth(170); title:SetJustifyH("LEFT")
 local detail=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); detail:SetPoint("TOPLEFT",title,"BOTTOMLEFT",0,-5); detail:SetWidth(170); detail:SetJustifyH("LEFT")
-local profile
+local profile, profileSource
+local function selectProfile()
+    local d=ForeverRotationDB
+    local _,class=UnitClass("player")
+    local specialization
+    local spec=safe(GetSpecialization)
+    if spec then local _,name=safe(GetSpecializationInfo,spec); specialization=name end
+    profile,profileSource=R.SelectProfile(class,d.profile,specialization)
+end
+local function makePrompt(y)
+    local row=CreateFrame("Frame",nil,f,"BackdropTemplate")
+    row:SetSize(244,42); row:SetPoint("TOPLEFT",f,"BOTTOMLEFT",0,y)
+    row:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Buttons/WHITE8X8",edgeSize=1})
+    row:SetBackdropColor(.06,.08,.11,.92); row:SetBackdropBorderColor(.3,.48,.65,1)
+    row.icon=row:CreateTexture(nil,"ARTWORK"); row.icon:SetSize(30,30); row.icon:SetPoint("LEFT",7,0)
+    row.label=row:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); row.label:SetPoint("TOPLEFT",row.icon,"TOPRIGHT",7,-2)
+    row.description=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); row.description:SetPoint("TOPLEFT",row.label,"BOTTOMLEFT",0,-3)
+    row:Hide()
+    return row
+end
+local prepRow,utilityRow=makePrompt(-4),makePrompt(-50)
+local keyLabel=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); keyLabel:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-8,6)
+local function prompt(row,name,reason,kind)
+    if not name then row:Hide(); return end
+    row.icon:SetTexture(safe(C_Spell.GetSpellTexture,book[name]) or 134400)
+    row.icon:SetDesaturated(diagnostics[name]=="unverified")
+    local key=R.Binding(name)
+    row.label:SetText(kind..": "..name..(key and " ["..key.."]" or ""))
+    row.description:SetText((reason or "")..(diagnostics[name]=="unverified" and " (API limited)" or ""))
+    row:Show()
+end
 local function draw()
     if not profile or not ForeverRotationDB then return end
     local d=ForeverRotationDB
     if d.hidden then f:Hide(); return end
     f:Show()
-    local level=UnitLevel("player"); local mode=d.mode=="auto" and (level>=60 and "endgame" or "leveling") or d.mode
+    local level=UnitLevel("player"); local mode=R.Mode(level,d.mode)
+    wipe(diagnostics)
     header:SetText(profile.label.." | "..mode.." | "..(d.aoe and "AoE" or "ST"))
     local function pct(unit,power)
         local a,b
         if power then a,b=number(safe(UnitPower,unit)),number(safe(UnitPowerMax,unit)) else a,b=number(safe(UnitHealth,unit)),number(safe(UnitHealthMax,unit)) end
-        return a and b and b>0 and a/b*100 or 0
+        return a and b and b>0 and a/b*100 or nil
     end
     local fire=safe(GetTotemInfo,1)
     local enchant=safe(GetWeaponEnchantInfo)
     local s={ready=ready,known=known,combat=UnitAffectingCombat("player"),group=IsInGroup(),aoe=d.aoe,burst=d.burst,
-       power=pct("player",true),hp=pct("target"),cp=number(safe(UnitPower,"player",4)) or number(safe(GetComboPoints,"player","target")) or 0,fire=fire,enchant=enchant,stealth=safe(IsStealthed),
+       power=pct("player",true) or 0,hp=pct("target") or 50,selfhp=pct("player"),cp=number(safe(UnitPower,"player",4)) or number(safe(GetComboPoints,"player","target")) or 0,fire=fire,enchant=enchant,stealth=safe(IsStealthed),
        buff=function(n,k) return aura("player",n,"HELPFUL",k) end,
        debuff=function(n) return aura("target",n,"HARMFUL|PLAYER") end}
     local name,reason
-    if UnitExists("target") and UnitCanAttack("player","target") and not UnitIsDeadOrGhost("target") then
+    local hostile=UnitExists("target") and UnitCanAttack("player","target") and not UnitIsDeadOrGhost("target")
+    if hostile then
+        -- safe() exposes only five results, so read interruptible flag separately.
+        local function castingInterruptible(fn,flag)
+            if not fn then return false end
+            local ok, result=pcall(function()
+                local values={fn("target")}
+                local castName,v=values[1],values[flag]
+                if issecretvalue and (issecretvalue(castName) or issecretvalue(v)) then return false end
+                return castName~=nil and v==false
+            end)
+            return ok and result==true
+        end
+        s.interruptible=castingInterruptible(UnitCastingInfo,8) or castingInterruptible(UnitChannelInfo,7)
+    end
+    local prep,prepReason
+    if not s.combat and d.prep~=false then prep,prepReason=R.Choose(profile.prepare,s) end
+    prompt(prepRow,prep,prepReason,"Prep")
+    local utility,utilityReason
+    if d.utility~=false and not safe(UnitCastingInfo,"player") and not safe(UnitChannelInfo,"player") then utility,utilityReason=R.Choose(profile.utility,s) end
+    utilityRow:ClearAllPoints()
+    utilityRow:SetPoint("TOPLEFT",f,"BOTTOMLEFT",0,prep and -50 or -4)
+    prompt(utilityRow,utility,utilityReason,"Utility")
+    if hostile then
         if safe(UnitCastingInfo,"player") or safe(UnitChannelInfo,"player") then reason="Finish current cast"
         else
-            local rules=d.aoe and mode=="endgame" and profile.aoe or profile[mode]
+            local rules=R.Rules(profile,mode,d.aoe)
             name,reason=R.Choose(rules,s)
             if not name and profile.class=="ROGUE" then
-                for _,rule in ipairs(rules) do
-                    if (not rule.when or rule.when(s)) and known(rule.spell) and diagnostics[rule.spell]=="low resource" then
-                        name,reason=rule.spell,"Pool energy"; break
-                    end
-                end
+                name,reason=R.ResourceFallback(rules,s,diagnostics)
             end
         end
     else reason="Select a hostile target" end
@@ -139,19 +189,27 @@ local function draw()
     icon:SetDesaturated(name and (diagnostics[name]=="unverified" or diagnostics[name]=="low resource") or false)
     if name and diagnostics[name]=="unverified" then reason=(reason or "").." (API limited)" end
     title:SetText(name or "Wait / Auto attack"); detail:SetText(reason or "Recover resources / cooldowns")
+    keyLabel:SetText(name and R.Binding(name) or "")
 end
 local event=CreateFrame("Frame")
 event:RegisterEvent("PLAYER_LOGIN"); event:RegisterEvent("SPELLS_CHANGED"); event:RegisterEvent("PLAYER_ENTERING_WORLD")
+for _,name in ipairs({"ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BINDINGS","UPDATE_BONUS_ACTIONBAR","PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED","UPDATE_SHAPESHIFT_FORM"}) do
+    pcall(event.RegisterEvent,event,name)
+end
 event:SetScript("OnEvent",function(self,e)
     if e=="PLAYER_LOGIN" then
         ForeverRotationDB=ForeverRotationDB or {mode="auto"}
         local d=ForeverRotationDB; d.mode=d.mode or "auto"
-        local _,class=UnitClass("player")
-        for _,p in pairs(R.profiles) do if p.class==class then profile=p; break end end
+        selectProfile()
         if d.point then f:ClearAllPoints(); f:SetPoint(d.point[1],UIParent,d.point[2],d.point[3],d.point[4]) end
         if not profile then f:Hide() end
     end
-    if profile then scan() end
+    if not ForeverRotationDB then return end
+    if e=="PLAYER_LOGIN" or e=="PLAYER_ENTERING_WORLD" or e=="SPELLS_CHANGED" or e=="PLAYER_TALENT_UPDATE" or e=="ACTIVE_TALENT_GROUP_CHANGED" then
+        selectProfile()
+        if profile then scan() else f:Hide() end
+    end
+    R.RefreshBindings()
 end)
 local elapsed=0
 event:SetScript("OnUpdate",function(_,dt)
@@ -159,7 +217,7 @@ event:SetScript("OnUpdate",function(_,dt)
     if elapsed<.15 then return end
     elapsed=0
     local ok,err=pcall(draw)
-    if not ok then f:Hide(); if not R.lastError then R.lastError=err; print("Forever Rotation: "..tostring(err)) end end
+    if not ok then prepRow:Hide(); utilityRow:Hide(); title:SetText("Advisor error"); detail:SetText("See chat /fr debug"); if not R.lastError then R.lastError=err; print("Forever Rotation: "..tostring(err)) end end
 end)
 f:Hide()
 SLASH_FOREVERROTATION1="/fr"
@@ -167,12 +225,28 @@ SLASH_FOREVERROTATION2="/foreverrotation"
 SlashCmdList.FOREVERROTATION=function(msg)
     local d=ForeverRotationDB; if not d then return end
     msg=msg:lower():match("^%s*(.-)%s*$")
-    if msg=="debug" then
+    if msg=="test" then
+        local ok,result=pcall(R.RunTests)
+        print("FR tests: "..(ok and tostring(result) or "FAILED: "..tostring(result))); return
+    elseif msg=="profiles" then
+        local _,class=UnitClass("player")
+        for id,p in pairs(R.profiles) do if p.class==class then print("FR profile: "..id.." ("..p.label..")") end end
+        print("FR active: "..(profile and profile.id or "none").." ["..tostring(profileSource).."]"); return
+    elseif msg:match("^profile ") then
+        local id=msg:sub(9)
+        local _,class=UnitClass("player")
+        if id~="auto" and (not R.profiles[id] or R.profiles[id].class~=class) then print("FR: unknown profile for this class"); return end
+        if id=="auto" then d.profile=nil else d.profile=id end
+        selectProfile(); if profile then scan() else f:Hide() end
+    elseif msg=="prep" then d.prep=d.prep==false
+    elseif msg=="utility" then d.utility=d.utility==false
+    elseif msg=="debug" then
         scan()
         if not profile then print("Forever Rotation: no profile"); return end
-        local mode=d.mode=="auto" and (UnitLevel("player")>=60 and "endgame" or "leveling") or d.mode
+        local mode=R.Mode(UnitLevel("player"),d.mode)
+        print("FR v0.2.0: "..profile.id.." / "..mode.." / "..tostring(profileSource))
         local seen={}
-        for _,rule in ipairs(profile[mode]) do
+        for _,rule in ipairs(R.Rules(profile,mode,d.aoe)) do
             if not seen[rule.spell] then
                 seen[rule.spell]=true; ready(rule.spell)
                 print("FR: "..rule.spell.." = "..tostring(diagnostics[rule.spell]))
@@ -185,6 +259,6 @@ SlashCmdList.FOREVERROTATION=function(msg)
     elseif msg=="hide" then d.hidden=true
     elseif msg=="show" then d.hidden=false
     elseif msg=="auto" or msg=="leveling" or msg=="endgame" then d.mode=msg
-    else print("Forever Rotation: /fr auto | leveling | endgame | aoe | burst | lock | hide | show | debug"); return end
+    else print("Forever Rotation: /fr auto | leveling | endgame | aoe | burst | lock | hide | show | debug | test | profiles | profile <id> | prep | utility"); return end
     print("Forever Rotation: "..msg)
 end

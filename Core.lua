@@ -110,6 +110,33 @@ local function ready(name, requireVerified)
     diagnostics[name]=(usable==nil or (active==nil and not start)) and "unverified" or "ready"
     return not requireVerified or diagnostics[name]=="ready"
 end
+local function energyCost(name)
+    return R.ReadEnergyCost(safe(C_Spell.GetSpellPowerCost,book[name]),field)
+end
+
+local function forecastAvailability(name)
+    local previous=diagnostics[name]
+    ready(name)
+    local status=diagnostics[name]
+    diagnostics[name]=previous
+    if status=="ready" then return "available" end
+    if status=="low resource" then
+        -- Usability exits early when short on energy. The forecast must still check range and cooldown.
+        if safe(C_Spell.IsSpellInRange,name,"target")==false then return "blocked" end
+        local cooldown=safe(C_Spell.GetSpellCooldown,name) or safe(C_Spell.GetSpellCooldown,book[name])
+        local active,gcd=field(cooldown,"isActive"),field(cooldown,"isOnGCD")
+        if gcd==true or active==false then return "available" end
+        if active==true then return "blocked" end
+        local start,duration=number(field(cooldown,"startTime")),number(field(cooldown,"duration"))
+        if start and duration then
+            if duration==0 or start+duration<=GetTime() then return "available" end
+            return "blocked"
+        end
+    elseif status~="unverified" then
+        return "blocked"
+    end
+    return "unknown"
+end
 local f=CreateFrame("Frame","ForeverRotationFrame",UIParent,"BackdropTemplate")
 f:SetSize(244,84); f:SetPoint("CENTER",UIParent,"CENTER",0,-180)
 f:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Buttons/WHITE8X8",edgeSize=1})
@@ -142,6 +169,7 @@ local function makePrompt(y)
     return row
 end
 local prepRow,utilityRow=makePrompt(-4),makePrompt(-50)
+local forecastRow=makePrompt(-4)
 local keyLabel=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); keyLabel:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-8,6)
 local function prompt(row,name,reason,kind)
     if not name then row:Hide(); return end
@@ -179,7 +207,7 @@ local function draw()
         -- Unreadable mana must never cause a Life Tap recommendation.
         s.power=pct("player",true) or 100
     end
-    local name,reason
+    local name,reason,nextSpell,energyDeficit
     local hostile=UnitExists("target") and UnitCanAttack("player","target") and not UnitIsDeadOrGhost("target")
     if hostile then
         -- safe() exposes only five results, so read interruptible flag separately.
@@ -211,8 +239,28 @@ local function draw()
             if not name and profile.class=="ROGUE" then
                 name,reason=R.ResourceFallback(rules,s,diagnostics)
             end
+            if name and profile.forecast and d.forecast~=false and diagnostics[name]=="ready" then
+                s.energy=number(safe(UnitPower,"player",3))
+                s.comboPoints=number(safe(UnitPower,"player",4)) or number(safe(GetComboPoints,"player","target"))
+                s.comboCap=number(safe(UnitPowerMax,"player",4))
+                s.energyCost=energyCost
+                s.forecastAvailability=forecastAvailability
+                nextSpell,energyDeficit=R.Forecast(profile,rules,s,name)
+            end
         end
     else reason="Select a hostile target" end
+    if nextSpell then
+        local offset=-4
+        if prep then offset=offset-46 end
+        if utility then offset=offset-46 end
+        forecastRow:ClearAllPoints()
+        forecastRow:SetPoint("TOPLEFT",f,"BOTTOMLEFT",0,offset)
+        local note=energyDeficit>0 and ("May need "..energyDeficit.." more energy") or "If current action lands"
+        prompt(forecastRow,nextSpell,note,"Next")
+        forecastRow.icon:SetDesaturated(energyDeficit>0)
+    else
+        forecastRow:Hide()
+    end
     if name=="Shoot" and safe(IsAutoRepeatSpell,book[name])==true then
         reason="Wand already firing"
     end
@@ -248,7 +296,7 @@ event:SetScript("OnUpdate",function(_,dt)
     if elapsed<.15 then return end
     elapsed=0
     local ok,err=pcall(draw)
-    if not ok then prepRow:Hide(); utilityRow:Hide(); title:SetText("Advisor error"); detail:SetText("See chat /fr debug"); if not R.lastError then R.lastError=err; print("Forever Rotation: "..tostring(err)) end end
+    if not ok then prepRow:Hide(); utilityRow:Hide(); forecastRow:Hide(); title:SetText("Advisor error"); detail:SetText("See chat /fr debug"); if not R.lastError then R.lastError=err; print("Forever Rotation: "..tostring(err)) end end
 end)
 f:Hide()
 SLASH_FOREVERROTATION1="/fr"
@@ -269,13 +317,17 @@ SlashCmdList.FOREVERROTATION=function(msg)
         if id~="auto" and (not R.profiles[id] or R.profiles[id].class~=class) then print("FR: unknown profile for this class"); return end
         if id=="auto" then d.profile=nil else d.profile=id end
         selectProfile(); if profile then scan() else f:Hide() end
+    elseif msg=="forecast" then
+        d.forecast=d.forecast==false
+        print("FR forecast: "..(d.forecast and "on" or "off"))
+        return
     elseif msg=="prep" then d.prep=d.prep==false
     elseif msg=="utility" then d.utility=d.utility==false
     elseif msg=="debug" then
         scan()
         if not profile then print("Forever Rotation: no profile"); return end
         local mode=R.Mode(UnitLevel("player"),d.mode)
-        print("FR v0.2.2: "..profile.id.." / "..mode.." / "..tostring(profileSource))
+        print("FR v0.3.0: "..profile.id.." / "..mode.." / "..tostring(profileSource))
         if profile.class=="ROGUE" then
             print("FR CP="..tostring(number(safe(UnitPower,"player",4)) or number(safe(GetComboPoints,"player","target"))).." SnD="..tostring(aura("player","Slice and Dice","HELPFUL")))
         end
@@ -293,6 +345,6 @@ SlashCmdList.FOREVERROTATION=function(msg)
     elseif msg=="hide" then d.hidden=true
     elseif msg=="show" then d.hidden=false
     elseif msg=="auto" or msg=="leveling" or msg=="endgame" then d.mode=msg
-    else print("Forever Rotation: /fr auto | leveling | endgame | aoe | burst | lock | hide | show | debug | test | profiles | profile <id> | prep | utility"); return end
+    else print("Forever Rotation: /fr auto | leveling | endgame | aoe | burst | lock | hide | show | debug | test | profiles | profile <id> | prep | utility | forecast"); return end
     print("Forever Rotation: "..msg)
 end

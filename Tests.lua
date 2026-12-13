@@ -57,5 +57,38 @@ function R.RunTests()
     eq(R.Choose(lock.endgame,state({["Curse of the Elements"]=true,Corruption=true},{group=true,durableTarget=true,anyDebuff=function() return false end})),"Curse of the Elements","group support")
     eq(R.Choose(lock.endgame,state({["Curse of the Elements"]=true,Corruption=true},{group=true,durableTarget=true,anyDebuff=function() return true end})),"Corruption","do not replace group Elements")
     eq(R.Choose(lock.endgame,state({["Bane of Agony"]=true,Wrack=true},{debuff=function(n) return n=="Bane of Doom" end})),"Wrack","preserve Bane of Doom")
+    local function read(entry,key) return entry[key] end
+    eq(R.ReadEnergyCost({{type=4,cost=1,requiredAuraID=0},{type=3,cost=35,requiredAuraID=0,hasRequiredAura=false}},read),35,"base energy cost without required aura")
+    eq(R.ReadEnergyCost({{type=3,cost=0,requiredAuraID=123,hasRequiredAura=false}},read),nil,"ignore cost for inactive aura")
+    eq(R.ReadEnergyCost({{type=3,cost=0,requiredAuraID=123,hasRequiredAura=true}},read),0,"zero cost under active aura")
+    local learnedRogue={["Sinister Strike"]=true,Eviscerate=true,["Slice and Dice"]=true}
+    local costs={["Sinister Strike"]=45,Eviscerate=35,["Slice and Dice"]=25}
+    local simulated=state(learnedRogue,{
+        cp=4, comboPoints=4, comboCap=5, energy=85,
+        energyCost=function(name) return costs[name] end,
+        forecastAvailability=function() return "available" end
+    })
+    local nextSpell, deficit=R.Forecast(rogue,rogue.leveling,simulated,"Sinister Strike")
+    eq(nextSpell,"Eviscerate","forecast finisher at five CP")
+    eq(deficit,0,"enough energy after builder")
+    simulated.energy=65
+    nextSpell,deficit=R.Forecast(rogue,rogue.leveling,simulated,"Sinister Strike")
+    eq(nextSpell,"Eviscerate","keep exhausted finisher in preview")
+    eq(deficit,15,"energy shortage after builder")
+    simulated.cp,simulated.comboPoints=2,2
+    eq(R.Forecast(rogue,rogue.leveling,simulated,"Slice and Dice"),"Sinister Strike","reset CP and apply Slice and Dice in preview")
+    eq(simulated.cp,2,"forecast leaves live CP unchanged")
+    eq(simulated.buff("Slice and Dice"),false,"forecast leaves live auras unchanged")
+    simulated.energy=nil
+    eq(R.Forecast(rogue,rogue.leveling,simulated,"Sinister Strike"),nil,"unknown energy hides forecast")
+    simulated.energy=85
+    eq(R.Forecast(rogue,rogue.leveling,simulated,"Shank"),nil,"unmodeled current cast hides forecast")
+    simulated.cp,simulated.comboPoints=4,4
+    simulated.forecastAvailability=function() return "unknown" end
+    eq(R.Forecast(rogue,rogue.leveling,simulated,"Sinister Strike"),nil,"unknown readiness hides forecast")
+    simulated.forecastAvailability=function() return "available" end
+    simulated.energyCost=function(name) if name=="Sinister Strike" then return 45 end end
+    eq(R.Forecast(rogue,rogue.leveling,simulated,"Sinister Strike"),nil,"unknown next cost hides forecast")
+    eq(R.Forecast(lock,lock.leveling,simulated,"Corruption"),nil,"Affliction has no forecast")
     return total.." passed"
 end

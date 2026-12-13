@@ -1,4 +1,4 @@
-# Forever Rotation v0.2.2 (experimental)
+# Forever Rotation v0.3.0 (experimental)
 WoW Forever interface 16001; English spell names. Read-only recommendations, no casting, key simulation or targeting.
 Supports Enhancement Shaman, Subtlety Rogue, and Affliction Warlock; defaults to the only implemented spec for each class when the API cannot identify it. Other classes hidden.
 Auto uses leveling below 60 and endgame at 60; /fr leveling, /fr endgame, /fr auto override per character.
@@ -35,3 +35,5 @@ Affliction references:
 - https://www.icy-veins.com/wow-forever/affliction-warlock-leveling/
 - https://www.icy-veins.com/wow-forever/affliction-warlock-ranged-dps-pve-rotation-cooldowns-abilities
 - https://db.icy-veins.com/wow-forever/spells/17941
+
+Subtlety Rogue forecast: the optional **Next** row predicts one action after the current suggestion. Toggle it with `/fr forecast`. This first version models Sinister Strike, Hemorrhage, Eviscerate and Slice and Dice, using readable spell costs and current combo points. It assumes the current action lands on the same target and awards the baseline combo point for builders. The energy shortfall is an estimate before regeneration. It keeps target health and other auras at their current values. The preview may disappear if a higher-priority action is unmodeled or combat data is unavailable.

@@ -11,6 +11,12 @@ local premed=rule("Premeditation","Generate combo points",function(s) return s.c
 local hemo=rule("Hemorrhage","Build combo points",function(s) return s.cp < 5 end)
 local sinister=rule("Sinister Strike","Early-level builder",function(s) return s.cp < 5 and not s.known("Hemorrhage") end)
 R.Register({id="subtlety",class="ROGUE",label="Subtlety",
+forecast={
+    ["Sinister Strike"]={combo=1},
+    ["Hemorrhage"]={combo=1},
+    ["Eviscerate"]={finisher=true},
+    ["Slice and Dice"]={finisher=true,buff="Slice and Dice"}
+},
 utility={
     rule("Kick","Interrupt enemy spell",function(s) return s.interruptible==true end),
     rule("Evasion","Emergency defensive",function(s) return s.combat and s.selfhp and s.selfhp<35 end)

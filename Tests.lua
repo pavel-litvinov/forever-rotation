@@ -39,5 +39,23 @@ function R.RunTests()
     eq(R.Rules(shaman,"leveling",true),shaman.levelingAoE,"leveling AoE routing")
     eq(R.Rules(rogue,"endgame",true),rogue.endgame,"AoE fallback")
     eq(R.Choose(rogue.utility,state({Kick=true},{interruptible=true})),"Kick","interrupt")
+    local lock=R.profiles.affliction
+    eq(R.SelectProfile("WARLOCK"),lock,"Affliction default profile")
+    local earlyLock={["Shadow Bolt"]=true,Corruption=true,["Bane of Agony"]=true,Shoot=true}
+    eq(R.Choose(lock.leveling,state(earlyLock)),"Corruption","open with Corruption")
+    eq(R.Choose(lock.leveling,state(earlyLock,{debuff=function(n) return n=="Corruption" end})),"Bane of Agony","apply Bane after Corruption")
+    eq(R.Choose(lock.leveling,state(earlyLock,{hp=18,wand=true})),"Shoot","wand on dying target")
+    eq(R.Choose(lock.leveling,state(earlyLock,{debuff=function() return nil end})),"Shadow Bolt","unreadable DoTs are not reapplied")
+    eq(R.Choose(lock.endgame,state({Wrack=true,["Shadow Bolt"]=true})),"Wrack","Wrack replaces hard casts")
+    eq(R.Choose(lock.endgame,state({Wrack=true,["Shadow Bolt"]=true},{buff=function(n) return n=="Shadow Trance" end})),"Shadow Bolt","spend Shadow Trance")
+    eq(R.Choose(lock.endgame,state({["Drain Life"]=true,["Life Tap"]=true,Wrack=true},{power=28,selfhp=40})),"Drain Life","recover instead of tapping at low health")
+    eq(R.Choose(lock.endgame,state({["Life Tap"]=true,Wrack=true},{power=28,selfhp=85})),"Life Tap","mana recovery with spare health")
+    eq(R.Choose(lock.prepare,state({["Demon Skin"]=true,["Demon Armor"]=true})),"Demon Armor","prefer Demon Armor")
+    eq(R.Choose(lock.prepare,state({["Demon Armor"]=true},{buff=function(n) return n=="Demon Skin" end})),nil,"existing armor buff")
+    eq(R.Choose(lock.aoe,state({["Rain of Fire"]=true,Corruption=true},{group=true})),"Rain of Fire","group AoE")
+    eq(R.Choose(lock.aoe,state({["Rain of Fire"]=true,Corruption=true})),"Corruption","solo AoE still uses DoTs")
+    eq(R.Choose(lock.endgame,state({["Curse of the Elements"]=true,Corruption=true},{group=true,durableTarget=true,anyDebuff=function() return false end})),"Curse of the Elements","group support")
+    eq(R.Choose(lock.endgame,state({["Curse of the Elements"]=true,Corruption=true},{group=true,durableTarget=true,anyDebuff=function() return true end})),"Corruption","do not replace group Elements")
+    eq(R.Choose(lock.endgame,state({["Bane of Agony"]=true,Wrack=true},{debuff=function(n) return n=="Bane of Doom" end})),"Wrack","preserve Bane of Doom")
     return total.." passed"
 end

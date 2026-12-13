@@ -68,6 +68,14 @@ local function scan()
         end
     end
 end
+local function hasWand()
+    local item = safe(GetInventoryItemID, "player", INVSLOT_RANGED or 18)
+    if not item then return false end
+    local api = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not api then return false end
+    local ok, _, _, _, _, _, class, subclass = pcall(api, item)
+    return ok and number(class) == 2 and number(subclass) == 19
+end
 local function known(name)
     if book[name] then return true end
     local info=safe(C_Spell.GetSpellInfo,name)
@@ -77,10 +85,10 @@ local function known(name)
     local yes=safe(C_SpellBook and C_SpellBook.IsSpellKnown,id,bank)
     if yes~=true then yes=safe(IsPlayerSpell,id) end
     if yes~=true then yes=safe(IsSpellKnown,id) end
-    if yes==true then book[name]=id; return true end
+    if yes==true or (name=="Shoot" and hasWand()) then book[name]=id; return true end
     return false
 end
-local function ready(name)
+local function ready(name, requireVerified)
     if not known(name) then diagnostics[name]="not learned"; return false end
     -- Resolve by name: the API selects the learned rank. Numeric ID is a fallback.
     local id=book[name]
@@ -88,6 +96,7 @@ local function ready(name)
     if usable==nil then usable,noPower=safe(C_Spell.IsSpellUsable,id) end
     if issecretvalue and issecretvalue(noPower) then noPower=nil end
     if name=="Garrote" and usable==nil and safe(IsStealthed)~=true then diagnostics[name]="stealth availability unknown"; return false end
+    if name=="Shoot" and safe(IsAutoRepeatSpell,id)==true then diagnostics[name]="ready"; return true end
     if usable==false then diagnostics[name]=noPower==true and "low resource" or "not usable"; return false end
     local cd=safe(C_Spell.GetSpellCooldown,name) or safe(C_Spell.GetSpellCooldown,id)
     local active,gcd=field(cd,"isActive"),field(cd,"isOnGCD")
@@ -99,7 +108,7 @@ local function ready(name)
     if (name~="Healing Wave" and name~="Lesser Healing Wave") and safe(C_Spell.IsSpellInRange,name,"target")==false then diagnostics[name]="out of range"; return false end
     -- A hidden cooldown or usability is not proof that the spell is unavailable.
     diagnostics[name]=(usable==nil or (active==nil and not start)) and "unverified" or "ready"
-    return true
+    return not requireVerified or diagnostics[name]=="ready"
 end
 local f=CreateFrame("Frame","ForeverRotationFrame",UIParent,"BackdropTemplate")
 f:SetSize(244,84); f:SetPoint("CENTER",UIParent,"CENTER",0,-180)
@@ -162,6 +171,14 @@ local function draw()
        power=pct("player",true) or 0,hp=pct("target") or 50,selfhp=pct("player"),cp=number(safe(UnitPower,"player",4)) or number(safe(GetComboPoints,"player","target")) or 0,fire=fire,enchant=enchant,stealth=safe(IsStealthed),
        buff=function(n,k) return aura("player",n,"HELPFUL",k) end,
        debuff=function(n) return aura("target",n,"HARMFUL|PLAYER") end}
+    if profile.class=="WARLOCK" then
+        local classification=safe(UnitClassification,"target")
+        s.durableTarget=classification=="elite" or classification=="rareelite" or classification=="worldboss"
+        s.wand=hasWand()
+        s.anyDebuff=function(n) return aura("target",n,"HARMFUL") end
+        -- Unreadable mana must never cause a Life Tap recommendation.
+        s.power=pct("player",true) or 100
+    end
     local name,reason
     local hostile=UnitExists("target") and UnitCanAttack("player","target") and not UnitIsDeadOrGhost("target")
     if hostile then
@@ -196,6 +213,9 @@ local function draw()
             end
         end
     else reason="Select a hostile target" end
+    if name=="Shoot" and safe(IsAutoRepeatSpell,book[name])==true then
+        reason="Wand already firing"
+    end
     icon:SetTexture(name and safe(C_Spell.GetSpellTexture,book[name]) or 134400)
     icon:SetDesaturated(name and (diagnostics[name]=="unverified" or diagnostics[name]=="low resource") or false)
     if name and diagnostics[name]=="unverified" then reason=(reason or "").." (API limited)" end
@@ -255,7 +275,7 @@ SlashCmdList.FOREVERROTATION=function(msg)
         scan()
         if not profile then print("Forever Rotation: no profile"); return end
         local mode=R.Mode(UnitLevel("player"),d.mode)
-        print("FR v0.2.1: "..profile.id.." / "..mode.." / "..tostring(profileSource))
+        print("FR v0.2.2: "..profile.id.." / "..mode.." / "..tostring(profileSource))
         if profile.class=="ROGUE" then
             print("FR CP="..tostring(number(safe(UnitPower,"player",4)) or number(safe(GetComboPoints,"player","target"))).." SnD="..tostring(aura("player","Slice and Dice","HELPFUL")))
         end
